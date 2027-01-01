@@ -78,7 +78,7 @@ export class Sim {
     if (h.energy > BREAK && !this.broken) this.pending = h;
   }
   shatter(h) {
-    const b = this.bottle; this.breakAt = this.center(); this.broken = true; this.hand = this.drag = this.script = this.lift = null; this.pour = false; this.tilt = 0;
+    const b = this.bottle; this.breakAt = this.center(); this.breakY = h.p[1] < -1 ? FLOOR : 0; this.broken = true; this.hand = this.drag = this.script = this.lift = null; this.pour = false; this.tilt = 0;
     this.pending = null; this.events.push({ type: 'shatter' });
     if (this.lidState !== 'free') { this.freeLid([b.v[0] * .4, 9, b.v[2] * .4 + 2]); }
     const v = h.pre ?? b.v, at = h.p, S = this.slosh, D = this.drops, inside = samples.filter(p => dot(p, S.ul) < S.d);

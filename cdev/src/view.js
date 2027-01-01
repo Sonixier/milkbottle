@@ -223,7 +223,7 @@ export class View {
     const tl = b.broken ? 0 : Math.sin(Math.min(2, Math.max(-2, b.tilt + b.twist))) * .7, cy = Math.cos(this.yaw), sy = Math.sin(this.yaw);
     if (b.script) { const w = Math.sign(b.script.to[0]) * .5; this.yaw += Math.atan2(Math.sin(w - this.yaw), Math.cos(w - this.yaw)) * (1 - Math.exp(-dt * 3)); }
     this.zo = (this.zo || 0) + ((Math.abs(tl) * .3) - (this.zo || 0)) * (1 - Math.exp(-dt * 3));
-    const ty = b.broken ? FLOOR + .9 : c[1] > 0 ? Math.max(.95, c[1] * .75 + .15 - Math.abs(tl) * .45) : c[1] + .2, k = 1 - Math.exp(-dt * (fast ? 99 : b.drag ? 1.6 : c[1] < 0 || b.bottle.v[1] < -12 ? 13 : 3.2));
+    const ty = b.broken ? b.breakY + .9 : c[1] > 0 ? Math.max(.95, c[1] * .75 + .15 - Math.abs(tl) * .45) : c[1] + .2, k = 1 - Math.exp(-dt * (fast ? 99 : b.drag ? 1.6 : c[1] < 0 || b.bottle.v[1] < -12 ? 13 : 3.2));
     l.x += (c[0] + tl * cy - l.x) * k; l.y += (ty - l.y) * k; l.z += (c[2] - tl * sy - l.z) * k;
     const nar = Math.max(1, .62 / Math.max(.3, this.cam.aspect) * .92), D = this.dist * nar * (b.broken ? 1.12 : 1 + this.zo), p = Math.max(.04, this.pitch + (this.tip ||= 0)); this.tip += ((floorish ? .22 : 0) - this.tip) * (1 - Math.exp(-dt * 3));
     this.cam.position.set(l.x + D * Math.sin(this.yaw) * Math.cos(p), Math.max(FLOOR + .5, l.y + D * Math.sin(p)), l.z + D * Math.cos(this.yaw) * Math.cos(p));
