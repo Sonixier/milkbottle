@@ -143,6 +143,38 @@ export class MilkSimulation {
     this.pourAccumulator = 0;
   }
 
+  splash() {
+    const amount = Math.floor(100 * this.currentFill);
+    const origin = new THREE.Vector3(0, BOTTLE.bodyHeight * 0.45, 0)
+      .applyQuaternion(this.bottle.group.quaternion)
+      .add(this.bottle.group.position);
+    const bodyVelocity = this.bottle.body.velocity;
+
+    for (const p of this.particles) p.active = false;
+    for (let i = 0; i < amount; i++) {
+      const p = this.particles[i];
+      p.active = true;
+      p.pos.set(
+        origin.x + (Math.random() - 0.5) * 0.55,
+        origin.y + (Math.random() - 0.5) * 0.7,
+        origin.z + (Math.random() - 0.5) * 0.55
+      );
+      p.vel.set(
+        bodyVelocity.x * 0.15 + (Math.random() - 0.5) * 3.2,
+        0.5 + Math.random() * 2.8,
+        bodyVelocity.z * 0.15 + (Math.random() - 0.5) * 3.2
+      );
+      p.maxLife = 1.5 + Math.random() * 1.5;
+      p.life = p.maxLife;
+      p.size = 0.035 + Math.random() * 0.045;
+    }
+
+    this.currentFill = 0;
+    this.pourAccumulator = 0;
+    this.milkMesh.visible = false;
+    this.surfaceMesh.visible = false;
+  }
+
   // ───────────────── Schwapp-Physik ─────────────────
   _updateSlosh(dt) {
     const body = this.bottle.body;
@@ -346,6 +378,10 @@ export class MilkSimulation {
 
   // ───────────────── Haupt-Update ─────────────────
   update(dt, time) {
+    if (this.bottle.broken) {
+      this._updateParticles(dt);
+      return;
+    }
     this._updateSlosh(dt);
     this._updateSurfaceMesh(dt, time);
     this._updatePouring(dt);
@@ -359,7 +395,13 @@ export class MilkSimulation {
     this.sloshVelX = 0;
     this.sloshVelZ = 0;
     this.ripples = [];
+    this.lastBottleVel.set(0, 0, 0);
+    this.bottleAccel.set(0, 0, 0);
+    this.pourAccumulator = 0;
     for (const p of this.particles) p.active = false;
+    this.milkMesh.visible = true;
+    this.surfaceMesh.visible = true;
     this._updateMilkScale();
+    this.surfaceMesh.position.y = this.surfaceBaseY;
   }
 }

@@ -10,8 +10,9 @@ Eine realistische 3D-Simulation einer Milchflasche, die im Webbrowser läuft —
   - Ripple-Wellen bei starken Beschleunigungen
   - Die Milch-Oberfläche richtet sich immer an der effektiven Schwerkraft aus
 - **Deckel öffnen/schließen** — bei geöffneter und geneigter Flasche gießt die Milch mit einem Partikelsystem aus
-- **Flasche fallen lassen** — starre Körperphysik mit Kollision, Abprallen und realistischer Reibung
+- **Flasche fallen lassen** — starre Körperphysik mit Kollision und realistischer Reibung; harte Aufpralle zerbrechen das Glas in Splitter und lassen Milch auslaufen
 - **Touch-Steuerung**: Flasche antippen und ziehen (Federphysik), kurzes Tippen stupst sie an
+- **Reset** stellt nach einem Glasbruch Flasche, Milch und Physik-Körper wieder her
 
 ## Technologie
 
@@ -76,4 +77,4 @@ F_eff = F_gravitation − F_beschleunigung (Trägheit)
 Bewegt man die Flasche nach rechts, wirkt die Trägheit nach links — die Milch staut sich an der rechten Wand, genau wie in echt. Die Federkonstante (k=60) und Dämpfung (c=7) sind so abgestimmt, dass realistisches Überschwappen mit ein paar schwingenden Nachläufern entsteht.
 
 ### starre Körperphysik
-Die Flasche besteht aus drei zusammengesetzten Zylinder-Collidern (Körper, Schulter, Hals) mit angepasster Masse (1,2 kg), Reibung (0,4) und Restitution (0,25) für glaas-typisches Abprallen.
+Die Flasche besteht aus drei zusammengesetzten Zylinder-Collidern (Körper, Schulter, Hals) mit angepasster Masse (1,2 kg), Reibung (0,62) und ohne elastische Restitution. Ab einer Aufprallgeschwindigkeit von 4,5 Einheiten/s wird die intakte Flasche durch 18 ballistisch animierte Glassplitter ersetzt; der starre Körper wird bis zum Reset aus der Physikwelt entfernt.

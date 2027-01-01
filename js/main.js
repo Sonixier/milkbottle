@@ -89,10 +89,11 @@ const bottlePhysMat = new CANNON.Material('bottle');
 const groundPhysMat = new CANNON.Material('ground');
 
 world.addContactMaterial(new CANNON.ContactMaterial(bottlePhysMat, groundPhysMat, {
-  friction: 0.4,
-  restitution: 0.25, // leichtes Abprallen wie Glas auf Tisch
+  friction: 0.62,
+  restitution: 0,
 }));
-world.defaultContactMaterial.friction = 0.4;
+world.defaultContactMaterial.friction = 0.55;
+world.defaultContactMaterial.restitution = 0;
 
 // Boden-Körper
 const groundBody = new CANNON.Body({
@@ -130,6 +131,7 @@ const dragPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
 const dragTarget = new THREE.Vector3();
 const dragOffset = new THREE.Vector3();
 const tempVec = new THREE.Vector3();
+const dragLimit = wallDistance - BOTTLE.bodyRadius - 0.2;
 
 let isDragging = false;
 let dragStartTime = 0;
@@ -150,6 +152,7 @@ function screenToDragPlane(clientX, clientY, out) {
 }
 
 function onPointerDown(e) {
+  if (bottle.broken) return;
   setTouchNDC(e.clientX, e.clientY);
   raycaster.setFromCamera(touchNDC, camera);
   const hits = raycaster.intersectObject(bottle.glassMesh, false);
@@ -157,11 +160,12 @@ function onPointerDown(e) {
   if (hits.length > 0) {
     isDragging = true;
     dragStartTime = performance.now();
-    bottle.body.wakeUp();
+    bottle.setDragging(true);
     // Offset zwischen Touchpunkt und Flaschenzentrum merken
     screenToDragPlane(e.clientX, e.clientY, dragTarget);
     dragOffset.copy(bottle.group.position).sub(dragTarget);
     dragOffset.y = 0; // nur horizontale Offset
+    dragTarget.copy(bottle.group.position);
     hideHint();
     renderer.domElement.setPointerCapture(e.pointerId);
   }
@@ -176,6 +180,7 @@ function onPointerMove(e) {
 function onPointerUp(e) {
   if (!isDragging) return;
   isDragging = false;
+  bottle.setDragging(false);
   const heldTime = performance.now() - dragStartTime;
   // Kurzes Tippen = leichter Impuls (Anstupsen)
   if (heldTime < 200) {
@@ -184,7 +189,7 @@ function onPointerUp(e) {
       1.5,
       (Math.random() - 0.5) * 2
     );
-    bottle.body.applyImpulse(impulse, bottle.body.position);
+    bottle.body.applyImpulse(impulse);
   }
 }
 
@@ -195,17 +200,19 @@ renderer.domElement.addEventListener('pointercancel', onPointerUp);
 
 // ───────────────────────── Drag-Physik ─────────────────────────
 function updateDragPhysics(dt) {
-  if (!isDragging) return;
+  if (!isDragging || bottle.broken) return;
 
   const body = bottle.body;
-  const currentPos = body.position;
+  const currentPos = bottle.group.position;
 
   // Federkraft zum Zielpunkt (sorgfältig gedämpft für realistisches Gefühl)
   const springK = 120;
   const damperC = 14;
 
-  const dx = dragTarget.x - currentPos.x;
-  const dz = dragTarget.z - currentPos.z;
+  const targetX = THREE.MathUtils.clamp(dragTarget.x, -dragLimit, dragLimit);
+  const targetZ = THREE.MathUtils.clamp(dragTarget.z, -dragLimit, dragLimit);
+  const dx = targetX - currentPos.x;
+  const dz = targetZ - currentPos.z;
   // Y-Ziel: Flasche schwebt während des Ziehens leicht über dem Boden
   const targetY = Math.max(dragTarget.y, 0.5);
   const dy = targetY - currentPos.y;
@@ -214,7 +221,7 @@ function updateDragPhysics(dt) {
   const fy = dy * springK - body.velocity.y * damperC;
   const fz = dz * springK - body.velocity.z * damperC;
 
-  body.applyForce(new CANNON.Vec3(fx, fy, fz), body.position);
+  body.applyForce(new CANNON.Vec3(fx, fy, fz));
 
   // Angular damping während des Ziehens damit sie nicht wild rotiert
   body.angularVelocity.scale(0.95, body.angularVelocity);
@@ -239,19 +246,31 @@ function updateCapButton() {
   btnCap.querySelector('.btn-icon').textContent = open ? '🔓' : '🔒';
   btnCap.querySelector('.btn-label').textContent = open ? 'Schließen' : 'Öffnen';
   btnCap.classList.toggle('active', open);
+  btnCap.disabled = bottle.broken;
+}
+
+function resetSimulation() {
+  isDragging = false;
+  bottle.reset();
+  milk.reset();
+  updateCapButton();
 }
 
 btnCap.addEventListener('click', () => {
+  if (bottle.broken) return;
   bottle.toggleCap();
   updateCapButton();
   hideHint();
 });
 
 btnDrop.addEventListener('click', () => {
+  if (bottle.broken) resetSimulation();
+  isDragging = false;
+  bottle.setDragging(false);
   // Flasche in die Luft heben und fallen lassen
   bottle.body.position.set(
     (Math.random() - 0.5) * 2,
-    3.5,
+    3.5 + bottle.centerOfMassY,
     (Math.random() - 0.5) * 2
   );
   bottle.body.quaternion.setFromEuler(
@@ -265,14 +284,12 @@ btnDrop.addEventListener('click', () => {
     (Math.random() - 0.5) * 2,
     (Math.random() - 0.5) * 3
   );
-  bottle.body.wakeUp();
+  bottle.syncPhysicsPose();
   hideHint();
 });
 
 btnReset.addEventListener('click', () => {
-  bottle.reset();
-  milk.reset();
-  updateCapButton();
+  resetSimulation();
   hideHint();
 });
 
@@ -299,7 +316,12 @@ function animate() {
   // Physik mit fester Schrittweite für Stabilität
   world.step(FIXED_DT, dt, 4);
 
-  bottle.update(dt);
+  const brokeNow = bottle.update(dt);
+  if (brokeNow) {
+    isDragging = false;
+    milk.splash();
+    updateCapButton();
+  }
   milk.update(dt, elapsed);
 
   // Kamera folgt der Flasche sanft (nur leicht, damit Drag natürlich bleibt)

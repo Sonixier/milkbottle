@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 
 // ─── Flaschen-Dimensionen (in Szenen-Einheiten, 1 ≈ 10cm) ───
+const BREAK_IMPACT_SPEED = 4.5;
+
 export const BOTTLE = {
   bodyRadius: 0.42,
   bodyHeight: 1.3,
@@ -100,6 +102,14 @@ export class MilkBottle {
     this.group = new THREE.Group();
     this.capOpen = false;
     this.capAnimT = 0; // 0 = zu, 1 = offen
+    this.broken = false;
+    this.breakRequested = false;
+    this.shards = [];
+    this.shardGeometry = null;
+    this.shardMaterial = null;
+    this.centerOfMassY = 0;
+    this.visualOffset = new THREE.Vector3();
+    this.visualOffsetWorld = new THREE.Vector3();
 
     this._buildGlassMesh();
     this._buildCapMesh();
@@ -188,32 +198,188 @@ export class MilkBottle {
       sleepTimeLimit: 0.5,
     });
 
-    // Hauptkörper als Zylinder
-    const bodyShape = new CANNON.Cylinder(
-      B.bodyRadius, B.bodyRadius, B.bodyHeight, 12
-    );
-    const bodyOffset = new CANNON.Vec3(0, B.bodyHeight / 2, 0);
-    body.addShape(bodyShape, bodyOffset);
+    const parts = [
+      {
+        shape: new CANNON.Cylinder(B.bodyRadius, B.bodyRadius, B.bodyHeight, 12),
+        y: B.bodyHeight / 2,
+        volume: Math.PI * B.bodyRadius ** 2 * B.bodyHeight,
+      },
+      {
+        shape: new CANNON.Cylinder(B.neckRadius, B.bodyRadius, B.shoulderHeight, 12),
+        y: B.bodyHeight + B.shoulderHeight / 2,
+        volume: Math.PI * B.shoulderHeight / 3 * (
+          B.neckRadius ** 2 + B.neckRadius * B.bodyRadius + B.bodyRadius ** 2
+        ),
+      },
+      {
+        shape: new CANNON.Cylinder(B.neckRadius, B.neckRadius, B.neckHeight + B.lipHeight, 10),
+        y: B.bodyHeight + B.shoulderHeight + (B.neckHeight + B.lipHeight) / 2,
+        volume: Math.PI * B.neckRadius ** 2 * (B.neckHeight + B.lipHeight),
+      },
+    ];
+    const totalVolume = parts.reduce((sum, part) => sum + part.volume, 0);
+    this.centerOfMassY = parts.reduce((sum, part) => sum + part.y * part.volume, 0) / totalVolume;
+    this.visualOffset.set(0, -this.centerOfMassY, 0);
 
-    // Schulter als Kegel (angenähert durch Zylinder mit kleineren Radien)
-    const shoulderShape = new CANNON.Cylinder(
-      B.neckRadius, B.bodyRadius, B.shoulderHeight, 12
-    );
-    const shoulderOffset = new CANNON.Vec3(0, B.bodyHeight + B.shoulderHeight / 2, 0);
-    body.addShape(shoulderShape, shoulderOffset);
-
-    // Hals
-    const neckShape = new CANNON.Cylinder(
-      B.neckRadius, B.neckRadius, B.neckHeight + B.lipHeight, 10
-    );
-    const neckOffset = new CANNON.Vec3(0, B.bodyHeight + B.shoulderHeight + (B.neckHeight + B.lipHeight) / 2, 0);
-    body.addShape(neckShape, neckOffset);
+    for (const part of parts) {
+      body.addShape(part.shape, new CANNON.Vec3(0, part.y - this.centerOfMassY, 0));
+    }
 
     // Startposition: aufrecht auf dem Boden
-    body.position.set(0, 0.01, 0);
+    body.position.set(0, this.centerOfMassY + 0.01, 0);
 
     this.body = body;
     this.world.addBody(body);
+
+    body.addEventListener('collide', (event) => {
+      if (this.broken || !event.contact) return;
+      const impact = Math.abs(event.contact.getImpactVelocityAlongNormal());
+      if (impact >= BREAK_IMPACT_SPEED) this.breakRequested = true;
+    });
+
+    this.syncPhysicsPose();
+  }
+
+  _syncVisualTransform() {
+    this.group.quaternion.copy(this.body.quaternion);
+    this.visualOffsetWorld.copy(this.visualOffset).applyQuaternion(this.group.quaternion);
+    this.group.position.copy(this.body.position).add(this.visualOffsetWorld);
+  }
+
+  syncPhysicsPose() {
+    this.body.previousPosition.copy(this.body.position);
+    this.body.previousQuaternion.copy(this.body.quaternion);
+    this.body.interpolatedPosition.copy(this.body.position);
+    this.body.interpolatedQuaternion.copy(this.body.quaternion);
+    this.body.aabbNeedsUpdate = true;
+    this.body.wakeUp();
+    this._syncVisualTransform();
+  }
+
+  shatter() {
+    if (this.broken) return;
+    this.broken = true;
+    this.breakRequested = false;
+    this.body.collisionFilterMask = -1;
+    this._syncVisualTransform();
+    this.group.visible = false;
+    this.world.removeBody(this.body);
+    this._createShards();
+  }
+
+  _createShards() {
+    const count = 18;
+    this.shardGeometry = new THREE.TetrahedronGeometry(0.075, 0);
+    this.shardMaterial = new THREE.MeshStandardMaterial({
+      color: 0xcceeff,
+      roughness: 0.08,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.68,
+      side: THREE.DoubleSide,
+      flatShading: true,
+    });
+
+    const baseVelocity = new THREE.Vector3(
+      this.body.velocity.x,
+      this.body.velocity.y,
+      this.body.velocity.z
+    );
+
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const radius = BOTTLE.bodyRadius * (0.25 + Math.random() * 0.75);
+      const localPosition = new THREE.Vector3(
+        Math.cos(angle) * radius,
+        Math.random() * BOTTLE.totalHeight,
+        Math.sin(angle) * radius
+      );
+      const position = localPosition.clone()
+        .applyQuaternion(this.group.quaternion)
+        .add(this.group.position);
+      const mesh = new THREE.Mesh(this.shardGeometry, this.shardMaterial);
+      mesh.position.copy(position);
+      mesh.quaternion.copy(this.group.quaternion);
+      mesh.scale.set(
+        0.45 + Math.random() * 1.1,
+        0.35 + Math.random() * 1.4,
+        0.45 + Math.random() * 1.1
+      );
+      mesh.castShadow = true;
+      this.scene.add(mesh);
+
+      const radial = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
+      const velocity = baseVelocity.clone().multiplyScalar(0.18)
+        .addScaledVector(radial, 0.8 + Math.random() * 2.2);
+      velocity.y = Math.max(0.4, baseVelocity.y * 0.12) + Math.random() * 2.4;
+      this.shards.push({
+        mesh,
+        velocity,
+        angularVelocity: new THREE.Vector3(
+          (Math.random() - 0.5) * 8,
+          (Math.random() - 0.5) * 8,
+          (Math.random() - 0.5) * 8
+        ),
+        resting: false,
+      });
+    }
+  }
+
+  _updateShards(dt) {
+    for (const shard of this.shards) {
+      if (shard.resting) continue;
+      shard.velocity.y -= 9.81 * dt;
+      shard.mesh.position.addScaledVector(shard.velocity, dt);
+      shard.mesh.rotation.x += shard.angularVelocity.x * dt;
+      shard.mesh.rotation.y += shard.angularVelocity.y * dt;
+      shard.mesh.rotation.z += shard.angularVelocity.z * dt;
+
+      if (shard.mesh.position.y <= 0.025) {
+        shard.mesh.position.y = 0.025;
+        if (Math.abs(shard.velocity.y) > 0.35) {
+          shard.velocity.y *= -0.12;
+        } else {
+          shard.velocity.y = 0;
+        }
+        shard.velocity.x *= 0.68;
+        shard.velocity.z *= 0.68;
+        shard.angularVelocity.multiplyScalar(0.72);
+        if (shard.velocity.lengthSq() < 0.002) {
+          shard.velocity.set(0, 0, 0);
+          shard.angularVelocity.set(0, 0, 0);
+          shard.resting = true;
+        }
+      }
+
+      const limit = 4.7;
+      if (Math.abs(shard.mesh.position.x) > limit) {
+        shard.mesh.position.x = THREE.MathUtils.clamp(shard.mesh.position.x, -limit, limit);
+        shard.velocity.x *= -0.18;
+      }
+      if (Math.abs(shard.mesh.position.z) > limit) {
+        shard.mesh.position.z = THREE.MathUtils.clamp(shard.mesh.position.z, -limit, limit);
+        shard.velocity.z *= -0.18;
+      }
+    }
+  }
+
+  _clearShards() {
+    for (const shard of this.shards) this.scene.remove(shard.mesh);
+    this.shards.length = 0;
+    if (this.shardGeometry) {
+      this.shardGeometry.dispose();
+      this.shardGeometry = null;
+    }
+    if (this.shardMaterial) {
+      this.shardMaterial.dispose();
+      this.shardMaterial = null;
+    }
+  }
+
+  setDragging(dragging) {
+    this.body.collisionFilterMask = dragging ? 0 : -1;
+    this.body.wakeUp();
+    if (dragging) this.body.angularVelocity.setZero();
   }
 
   // ───────────────────────── Deckel umschalten ─────────────────────────
@@ -228,9 +394,19 @@ export class MilkBottle {
 
   // ───────────────────────── Update ─────────────────────────
   update(dt) {
+    let brokeNow = false;
+    if (this.breakRequested && !this.broken) {
+      this.shatter();
+      brokeNow = true;
+    }
+
+    if (this.broken) {
+      this._updateShards(dt);
+      return brokeNow;
+    }
+
     // Mesh an Physik-Körper koppeln
-    this.group.position.copy(this.body.position);
-    this.group.quaternion.copy(this.body.quaternion);
+    this._syncVisualTransform();
 
     // Deckel-Animation
     const target = this.capOpen ? 1 : 0;
@@ -240,6 +416,7 @@ export class MilkBottle {
     this.capGroup.position.x = this.capAnimT * 0.35;
     this.capGroup.rotation.z = this.capAnimT * 0.8;
     this.capGroup.visible = this.capAnimT < 0.98;
+    return false;
   }
 
   /** Weltposition der Flaschenöffnung */
@@ -254,14 +431,23 @@ export class MilkBottle {
   }
 
   reset() {
-    this.body.position.set(0, 0.01, 0);
+    this._clearShards();
+    if (this.broken) this.world.addBody(this.body);
+    this.broken = false;
+    this.breakRequested = false;
+    this.body.collisionFilterMask = -1;
+    this.group.visible = true;
+    this.body.position.set(0, this.centerOfMassY + 0.01, 0);
     this.body.quaternion.set(0, 0, 0, 1);
     this.body.velocity.setZero();
     this.body.angularVelocity.setZero();
     this.body.force.setZero();
     this.body.torque.setZero();
-    this.body.wakeUp();
     this.setCap(false);
     this.capAnimT = 0;
+    this.capGroup.position.set(0, 0, 0);
+    this.capGroup.rotation.set(0, 0, 0);
+    this.capGroup.visible = true;
+    this.syncPhysicsPose();
   }
 }
