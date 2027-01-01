@@ -82,7 +82,7 @@ const world = new CANNON.World({
   gravity: new CANNON.Vec3(0, -9.81, 0),
 });
 world.broadphase = new CANNON.SAPBroadphase(world);
-world.allowSleep = false;
+world.allowSleep = true;
 
 // Materialien mit Reibung/Restitution
 const bottlePhysMat = new CANNON.Material('bottle');
@@ -109,8 +109,8 @@ const wallDistance = 5;
 const walls = [
   { pos: [wallDistance, 0, 0], rot: [0, -Math.PI / 2, 0] },
   { pos: [-wallDistance, 0, 0], rot: [0, Math.PI / 2, 0] },
-  { pos: [0, 0, wallDistance], rot: [Math.PI / 2, 0, 0] },
-  { pos: [0, 0, -wallDistance], rot: [-Math.PI / 2, 0, 0] },
+  { pos: [0, 0, wallDistance], rot: [0, Math.PI, 0] },
+  { pos: [0, 0, -wallDistance], rot: [0, 0, 0] },
 ];
 for (const w of walls) {
   const wallBody = new CANNON.Body({ mass: 0, shape: new CANNON.Plane(), material: wallMat });
@@ -265,6 +265,7 @@ btnDrop.addEventListener('click', () => {
     (Math.random() - 0.5) * 2,
     (Math.random() - 0.5) * 3
   );
+  bottle.body.wakeUp();
   hideHint();
 });
 

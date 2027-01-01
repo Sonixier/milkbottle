@@ -183,32 +183,31 @@ export class MilkBottle {
       material: physicsMaterial,
       linearDamping: 0.15,
       angularDamping: 0.25,
-      allowSleep: false,
+      allowSleep: true,
+      sleepSpeedLimit: 0.08,
+      sleepTimeLimit: 0.5,
     });
 
     // Hauptkörper als Zylinder
     const bodyShape = new CANNON.Cylinder(
       B.bodyRadius, B.bodyRadius, B.bodyHeight, 12
     );
-    // Cannon-Zylinder sind um Z achse ausgerichtet → nach Y rotieren
-    const bodyQuat = new CANNON.Quaternion();
-    bodyQuat.setFromEuler(-Math.PI / 2, 0, 0);
     const bodyOffset = new CANNON.Vec3(0, B.bodyHeight / 2, 0);
-    body.addShape(bodyShape, bodyOffset, bodyQuat);
+    body.addShape(bodyShape, bodyOffset);
 
     // Schulter als Kegel (angenähert durch Zylinder mit kleineren Radien)
     const shoulderShape = new CANNON.Cylinder(
       B.neckRadius, B.bodyRadius, B.shoulderHeight, 12
     );
     const shoulderOffset = new CANNON.Vec3(0, B.bodyHeight + B.shoulderHeight / 2, 0);
-    body.addShape(shoulderShape, shoulderOffset, bodyQuat);
+    body.addShape(shoulderShape, shoulderOffset);
 
     // Hals
     const neckShape = new CANNON.Cylinder(
       B.neckRadius, B.neckRadius, B.neckHeight + B.lipHeight, 10
     );
     const neckOffset = new CANNON.Vec3(0, B.bodyHeight + B.shoulderHeight + (B.neckHeight + B.lipHeight) / 2, 0);
-    body.addShape(neckShape, neckOffset, bodyQuat);
+    body.addShape(neckShape, neckOffset);
 
     // Startposition: aufrecht auf dem Boden
     body.position.set(0, 0.01, 0);
@@ -261,6 +260,7 @@ export class MilkBottle {
     this.body.angularVelocity.setZero();
     this.body.force.setZero();
     this.body.torque.setZero();
+    this.body.wakeUp();
     this.setCap(false);
     this.capAnimT = 0;
   }
