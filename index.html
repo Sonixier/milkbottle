@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Milchflasche — 3D Simulation</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
+        "cannon-es": "https://unpkg.com/cannon-es@0.20.0/dist/cannon-es.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="loading">
+    <div class="spinner"></div>
+    <p>Milchflasche wird geladen…</p>
+  </div>
+
+  <div id="ui">
+    <button id="btn-cap" class="ui-btn">
+      <span class="btn-icon">🔒</span>
+      <span class="btn-label">Öffnen</span>
+    </button>
+    <button id="btn-drop" class="ui-btn">
+      <span class="btn-icon">⬇️</span>
+      <span class="btn-label">Fallen lassen</span>
+    </button>
+    <button id="btn-reset" class="ui-btn">
+      <span class="btn-icon">🔄</span>
+      <span class="btn-label">Reset</span>
+    </button>
+  </div>
+
+  <div id="hint">Flasche antippen &amp; ziehen zum Bewegen</div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
